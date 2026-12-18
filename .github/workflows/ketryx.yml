@@ -1,0 +1,53 @@
+name: Model validation → Ketryx
+
+# workflow_dispatch with an explicit version: every execution is pinned to a
+# named Ketryx version rather than resolved from whatever commit CI saw.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Ketryx version to report against (e.g. 1.2.0)
+        required: true
+        default: "1.2.0"
+      include_amr:
+        description: Include the 2.0 AMR model in the run report
+        type: boolean
+        default: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # The AMR suite is deselected while 2.0 is in validation: its Ketryx
+      # Test Case is meant to show as unexecuted.
+      - name: Run held-out validation
+        run: pytest -m "not amr" --junitxml=test-results/junit.xml
+
+      - name: Produce the model run report
+        run: |
+          python -m ngsmodels.pipeline \
+            --out model-run-report.json \
+            ${{ inputs.include_amr && '--include-amr' || '' }}
+
+      - name: Report to Ketryx
+        uses: Ketryx/ketryx-github-action@v2
+        with:
+          api-key: ${{ secrets.KETRYX_API_KEY }}
+          project: ${{ secrets.KETRYX_PROJECT }}
+          version: ${{ inputs.version }}
+          build-name: model-validation
+          test-junit-path: test-results/junit.xml
+          # Tracked build document — release approval is blocked until this
+          # has been uploaded for the version.
+          artifact-path: model-run-report.json

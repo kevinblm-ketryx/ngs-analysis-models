@@ -1,0 +1,23 @@
+[project]
+name = "ngsmodels"
+version = "1.2.0"
+description = "Analysis model family for NGS microbial whole-genome sequencing"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+junit_family = "xunit1"
+testpaths = ["tests"]
+markers = [
+  "amr: AMR gene model validation — excluded from CI while 2.0 is in progress",
+]

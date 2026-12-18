@@ -1,0 +1,57 @@
+name: Deploy (gated on Ketryx release status)
+
+# The deploy gate from the ML Model Subsystem blueprint: before shipping a
+# model family version anywhere, ask Ketryx whether that version is actually
+# released, and refuse to deploy when it is not.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Ketryx version to deploy (e.g. 1.2.0)
+        required: true
+        default: "1.2.0"
+
+jobs:
+  release-gate:
+    runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.gate.outputs.released }}
+    steps:
+      - name: Ask Ketryx whether the version is released
+        id: gate
+        env:
+          KETRYX_API_KEY: ${{ secrets.KETRYX_API_KEY }}
+          KETRYX_PROJECT: ${{ secrets.KETRYX_PROJECT }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          response=$(curl -sS -X POST https://demo.ketryx.com/api/v1/builds \
+            -H "Authorization: Bearer ${KETRYX_API_KEY}" \
+            -H "Content-Type: application/json" \
+            --data @- <<JSON
+          {
+            "project": "${KETRYX_PROJECT}",
+            "version": "${VERSION}",
+            "checkReleaseStatus": true
+          }
+          JSON
+          )
+
+          echo "$response"
+          released=$(echo "$response" | python3 -c \
+            'import json,sys; print(str(json.load(sys.stdin).get("versionsReleased", False)).lower())')
+          echo "released=${released}" >> "$GITHUB_OUTPUT"
+
+          if [ "${released}" != "true" ]; then
+            echo "::error::Ketryx version ${VERSION} is not released. Refusing to deploy."
+            exit 1
+          fi
+          echo "Ketryx version ${VERSION} is released — proceeding."
+
+  deploy:
+    needs: release-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the validated model artifacts
+        run: echo "Deploying model family ${{ inputs.version }} (demo: no real target)."
